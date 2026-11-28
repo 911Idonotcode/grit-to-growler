@@ -14,6 +14,8 @@ import { ADMIN_HANDLES, COLLECTION_PROFILE, COLLECTION_ROSTER, COLLECTION_TEAM, 
 
 export interface PubProfile {
   name: string
+  /** Optional short name for leaderboards (e.g. "Dre"). Otherwise first name + last initial. */
+  nickname?: string
   teams?: string[]
   /** Teams the person chose to leave (overrides an organizer add). */
   leftTeams?: string[]
@@ -49,6 +51,7 @@ export interface Member {
   did: string
   handle: string
   name: string
+  nickname?: string
   avatar?: string
   teams: string[]
   weeks: WeekStat[]
@@ -93,6 +96,19 @@ export const teamUri = (code: string) => {
   if (!/^did:[a-z]+:[A-Za-z0-9._:%-]+$/.test(did) || !/^[A-Za-z0-9._:~-]{1,512}$/.test(rkey)) return null
   return `at://${did}/${COLLECTION_TEAM}/${rkey}`
 }
+
+// ── leaderboard names ──
+
+/** "Andres Castañeda" → "Andres C."; one word stays as is. Emoji and extra spaces are dropped. */
+export function shortName(full: string): string {
+  const words = full.replace(/[^\p{L}\p{M}\p{N}'’.\- ]/gu, ' ').split(/\s+/).filter(Boolean)
+  if (!words.length) return 'Member'
+  const first = words[0].slice(0, 16)
+  return words.length === 1 ? first : `${first} ${words[words.length - 1][0].toUpperCase()}.`
+}
+
+/** What leaderboards show: the nickname if set, otherwise first name + last initial. */
+export const boardName = (m: { name: string; nickname?: string }) => (m.nickname?.trim() || shortName(m.name)).slice(0, 20)
 
 // ── leaderboard math ──
 
@@ -205,7 +221,7 @@ async function readMember(did: string, filter: Set<string> | 'all', roster: Rost
     }
     cursor = res.cursor ?? ''
   } while (cursor)
-  return { did, name: String(prof.name || '').slice(0, 40), teams: shown, weeks, hidden: prof.showOnBoard === false }
+  return { did, name: String(prof.name || '').slice(0, 40), nickname: String(prof.nickname || '').trim().slice(0, 20), teams: shown, weeks, hidden: prof.showOnBoard === false }
 }
 
 async function withBskyProfiles(list: Omit<Member, 'handle' | 'avatar' | 'isYou'>[]): Promise<Member[]> {

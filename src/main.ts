@@ -7,7 +7,7 @@ import {
 } from './data'
 import { initSession, signIn, signOut, type Session } from './auth'
 import { demoBackend, emptyRoster, isAdminHandle, realBackend, type Backend } from './social'
-import { boardHTML, captureInvite, closeSheet, initSocial, maybeAcceptInvite, mountBoard, openAdmin, pendingInviteTeam, syncWeeks } from './board'
+import { boardHTML, nicknameInfo, saveNickname, captureInvite, closeSheet, initSocial, maybeAcceptInvite, mountBoard, openAdmin, pendingInviteTeam, syncWeeks } from './board'
 import { attachHandleTypeahead } from './typeahead'
 import { HOST_HANDLE } from './config'
 
@@ -237,7 +237,7 @@ const SCREENS: Record<string, () => string> = {
       <button class="cta" type="submit">Continue with Bluesky 🦋</button>
     </form>
     <div class="spacer"></div>
-    <p class="disclaimer"><b>What's shared:</b> your name, Bluesky handle, weekly calories burned, workouts and week streak, saved as public records in your own Bluesky account so teammates can see them. <b>Your drinks, burn level and sign-up answers never leave this device.</b> Settings → Delete all my data removes everything.<br><br>No Bluesky account? It's free at <a href="https://bsky.app" target="_blank" rel="noopener">bsky.app</a>.</p>
+    <p class="disclaimer"><b>What's shared:</b> your first name and last initial (or a nickname you pick), weekly calories burned, workouts and week streak, saved as public records in your own Bluesky account so teammates can see them. <b>Your drinks, burn level and sign-up answers never leave this device.</b> Settings → Delete all my data removes everything.<br><br>No Bluesky account? It's free at <a href="https://bsky.app" target="_blank" rel="noopener">bsky.app</a>.</p>
   </section>`,
 
   board: () => `<section class="screen">${header()}${boardHTML()}</section>`,
@@ -528,6 +528,10 @@ function sheetHTML(): string {
         <p class="ratio" style="font-size:64px">${p.ratio}x</p>
         <button data-a="ratio+" aria-label="Raise burn level">+</button>
       </div>
+      ${be ? `<div class="field"><label for="nick">Leaderboard name</label>
+        <input class="input" id="nick" maxlength="20" value="${esc(nicknameInfo().nickname)}" placeholder="${esc(nicknameInfo().suggested)}" /></div>
+      <p class="fine" style="text-align:left;margin-top:-6px">Leave blank to show “${esc(nicknameInfo().suggested)}”. Or pick a nickname.</p>
+      <button class="cta alt" data-a="save-nick" style="margin:0 0 22px;background:var(--cream);box-shadow:0 6px 0 #c9b89d">Save name</button>` : ''}
       <p class="lbl">Your drink</p>
       <div class="opts" style="margin:8px 0 22px">${DRINKS.map((d) =>
         opt({ id: d.id, emoji: d.emoji, label: d.name, detail: `about ${d.kcal} cal` }, p.drink === d.id, 'set-drink')).join('')}</div>
@@ -557,7 +561,7 @@ function toast(msg: string, undo?: () => void) {
 let openSheet: null | 'workout' | 'settings' = null
 function render() {
   const scroll = app.querySelector('.sheet')?.scrollTop ?? 0
-  app.innerHTML = (SCREENS[screen] ?? SCREENS.welcome)() + (screen === 'home' ? sheetHTML() : '')
+  app.innerHTML = (SCREENS[screen] ?? SCREENS.welcome)() + (screen === 'home' || screen === 'board' ? sheetHTML() : '')
   const el = app.querySelector<HTMLElement>('.sheet')
   if (el && sheet === openSheet) el.scrollTop = scroll
   else el?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
@@ -671,6 +675,16 @@ app.addEventListener('click', async (e) => {
     case 'del-d': state.drinks = state.drinks.filter((d) => d.id !== v); return commit()
     case 'ratio-': state.profile!.ratio = Math.max(1, state.profile!.ratio - 0.5); return commit()
     case 'ratio+': state.profile!.ratio = Math.min(5, state.profile!.ratio + 0.5); return commit()
+    case 'save-nick': {
+      const v = (document.getElementById('nick') as HTMLInputElement | null)?.value ?? ''
+      try {
+        await saveNickname(v)
+        toast(v.trim() ? `You'll show as “${v.trim().slice(0, 20)}” ✅` : `You'll show as “${nicknameInfo().suggested}” ✅`)
+        return render()
+      } catch {
+        return toast('Couldn’t save your name. Try again.')
+      }
+    }
     case 'set-drink': state.profile!.drink = v; return commit()
     case 'export': {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })

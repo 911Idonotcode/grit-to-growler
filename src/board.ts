@@ -1,7 +1,7 @@
 import { APP_NAME, HOST_HANDLE } from './config'
 import { addDays, dayKey, weekStart, weekStats, type State } from './data'
 import {
-  effectiveTeams, isOrganizerHandle, isRemoved, memberStats, rosterSet, teamCode,
+  boardName, effectiveTeams, isOrganizerHandle, shortName, isRemoved, memberStats, rosterSet, teamCode,
   type Backend, type Member, type PubProfile, type Roster, type Team,
 } from './social'
 import { attachHandleTypeahead } from './typeahead'
@@ -32,6 +32,15 @@ const store = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* ignore */ } },
   del: (k: string) => { try { localStorage.removeItem(k) } catch { /* ignore */ } },
+}
+
+/** Leaderboard name for Settings. */
+export const nicknameInfo = () => ({ nickname: ctx?.pub.nickname ?? '', suggested: shortName(ctx?.pub.name || ctx?.be.displayName || '') })
+export async function saveNickname(v: string) {
+  const next = { ...ctx.pub, nickname: v.trim().slice(0, 20) || undefined }
+  await ctx.be.saveProfile(next)
+  ctx.pub = next
+  members = null
 }
 
 export const myTeams = () => effectiveTeams(ctx.be.did, ctx.pub, ctx.roster)
@@ -74,6 +83,7 @@ function selfMember(): Member {
     did: ctx.be.did,
     handle: ctx.be.handle,
     name: ctx.pub.name || ctx.be.displayName || 'You',
+    nickname: ctx.pub.nickname,
     teams: myTeams(),
     weeks: weekStats(ctx.getState()).map((w) => ({ ...w, updatedAt: '' })),
     hidden: ctx.pub.showOnBoard === false,
@@ -172,10 +182,10 @@ export async function mountBoard() {
   const medal = (i: number) => ['🥇', '🥈', '🥉'][i] ?? String(i + 1)
   const card = el.querySelector('.board-card')!
   card.innerHTML = `
-    <div class="board-head"><span>${rows.length} ${rows.length === 1 ? 'member' : 'members'}</span><span>Drinks earned</span><span>Calories</span></div>
+    <div class="board-head"><span>${rows.length} ${rows.length === 1 ? 'member' : 'members'}</span><span>Earned</span><span>Calories</span></div>
     <ol class="board">${rows.map((r, i) => `<li class="${r.m.isYou ? 'you' : ''}">
       <span class="rank">${medal(i)}</span>${avatar(r.m)}
-      <span class="who"><b>${esc(r.m.name)}${r.m.isYou ? ' (you)' : ''}</b><small>${r.m.handle ? '@' + esc(r.m.handle) : ''}</small><small>${r.s.streak ? `🔥${r.s.streak} · ` : ''}${r.workouts} workout${r.workouts === 1 ? '' : 's'}</small></span>
+      <span class="who"><b>${esc(boardName(r.m))}</b><small>${r.s.streak ? `🔥${r.s.streak} · ` : ''}${r.workouts} workout${r.workouts === 1 ? '' : 's'}</small></span>
       <span class="earned" title="Drinks earned">🍺 ${r.earned}</span>
       <span class="kcal">${fmt(r.kcal)}</span></li>`).join('')}</ol>
     ${rows.length <= 1 ? '<p class="muted center">Just you so far. Send the invite link to bring people in!</p>' : ''}
@@ -184,7 +194,7 @@ export async function mountBoard() {
 }
 
 const privacyNote = () =>
-  `<p class="disclaimer">Ranked by calories burned. 🔥 = week streak. <b>Drinks earned</b> are what each person's workouts unlocked at their own burn level. Teammates see your name, Bluesky handle, calories, workouts, drinks earned and week streak. <b>The drinks you actually have are never shared.</b> They stay on this device.</p>`
+  `<p class="disclaimer">Ranked by calories burned. 🔥 = week streak. <b>Drinks earned</b> are what each person's workouts unlocked at their own burn level. Teammates see your first name and last initial (or nickname), calories, workouts, drinks earned and week streak. <b>The drinks you actually have are never shared.</b> They stay on this device.</p>`
 
 function bind(el: HTMLElement) {
   el.onclick = async (e) => {
@@ -365,7 +375,7 @@ export async function maybeAcceptInvite() {
   if (!team) return ctx.toast('That team invite link doesn’t work anymore.')
   openSheet(`<p class="eyebrow">Team invite</p>
     <h2>Join ${esc(team.emoji)} ${esc(team.name)}?</h2>
-    <p>Your teammates will see your name, calories burned, workouts and week streak. Never your drinks. You can leave anytime.</p>
+    <p>Your teammates will see your first name and last initial (or nickname), calories burned, drinks earned, workouts and week streak. Never your drinks. You can leave anytime.</p>
     <button class="cta" data-join>Join the team</button>
     <button class="ghost" data-close>Not now</button>`,
   (el) => {
@@ -445,7 +455,7 @@ export async function openAdmin() {
         <tbody>${everyone.map((m) => {
           const s = st.get(m.did)!
           return `<tr data-q="${esc((m.name + ' ' + m.handle + ' ' + m.teams.map(label).join(' ')).toLowerCase())}">
-            <td><b>${esc(m.name)}</b>${m.isYou ? ' (you)' : ''}${m.handle ? `<br/><a href="https://bsky.app/profile/${esc(m.handle)}" target="_blank" rel="noopener">@${esc(m.handle)}</a>` : ''}${m.hidden ? '<br/><span class="muted">hidden from boards</span>' : ''}</td>
+            <td><b>${esc(m.name)}</b>${m.isYou ? ' (you)' : ''}${m.nickname ? `<br/><span class="muted">“${esc(m.nickname)}” on boards</span>` : ''}${m.handle ? `<br/><a href="https://bsky.app/profile/${esc(m.handle)}" target="_blank" rel="noopener">@${esc(m.handle)}</a>` : ''}${m.hidden ? '<br/><span class="muted">hidden from boards</span>' : ''}</td>
             <td>${m.teams.length ? m.teams.map((t) => esc(label(t))).join('<br/>') : '<span class="muted">Solo</span>'}</td>
             <td>${fmt(s.weekKcal)}</td><td>${fmt(s.totalKcal)}</td><td>${s.weekEarned}</td><td>${s.totalEarned}</td><td>${s.streak ? `🔥 ${s.streak}` : '–'}</td>
             <td>${canEdit ? `<button class="mini" data-edit="${esc(m.did)}">Edit teams</button>` : ''}</td></tr>`
