@@ -1,0 +1,631 @@
+import './style.css'
+import {
+  ACTIVITIES, AGES, DRINKS, GOALS, INTENTIONS, LEVELS, SEXES, WEEKLY_DRINKS,
+  type DrinkLog, type Intensity, type Profile, type State, type Workout,
+  activityById, addDays, balanceLabel, costOf, drinkById, emptyState, estimateKcal, load,
+  recommendRatio, save, streak, tabFor, uid, weekStart, wipe,
+} from './data'
+
+const app = document.getElementById('app')!
+const esc = (s: unknown) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const fmt = (n: number) => n.toLocaleString()
+
+// ---------------------------------------------------------------- art
+
+let clipN = 0
+function glassSVG(fill: number, opts: { tint?: string; over?: boolean } = {}): string {
+  const id = `g${++clipN}`
+  const f = Math.max(0, Math.min(1, fill))
+  const top = 84 - f * 74
+  const tint = opts.tint ?? '#f4b54a'
+  const outline = opts.over ? '#e0614a' : 'rgba(251,239,220,0.9)'
+  return `<svg viewBox="0 0 60 88" aria-hidden="true">
+    <defs><clipPath id="${id}"><path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z"/></clipPath>
+    <linearGradient id="${id}b" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="${tint}"/></linearGradient></defs>
+    <path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z" fill="rgba(251,239,220,0.18)"/>
+    <g clip-path="url(#${id})">
+      <rect x="0" y="${top}" width="60" height="${88 - top}" fill="url(#${id}b)"/>
+      ${f >= 0.98 ? `<rect x="0" y="6" width="60" height="9" fill="#fff6e6"/><circle cx="16" cy="12" r="6" fill="#fff6e6"/><circle cx="30" cy="10" r="7" fill="#fff6e6"/><circle cx="44" cy="12" r="6" fill="#fff6e6"/>` : ''}
+      <rect x="12" y="12" width="4" height="66" rx="2" fill="rgba(255,255,255,0.28)"/>
+    </g>
+    <path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z" fill="none" stroke="${outline}" stroke-width="3" stroke-linejoin="round"/>
+  </svg>`
+}
+
+const FLAME_PATH =
+  'M50 4 C57 22 72 30 74 47 C79 41 81 34 80 27 C93 44 97 63 90 80 C83 97 67 107 50 107 C30 107 13 95 9 77 C5 59 15 46 24 37 C24 46 28 52 34 55 C30 37 40 21 50 4 Z'
+const flameSVG = (color = '#f4a23c') =>
+  `<svg viewBox="0 0 100 110" aria-hidden="true"><path d="${FLAME_PATH}" fill="${color}"/></svg>`
+
+const growlerSVG = `<svg viewBox="0 0 40 52" aria-hidden="true">
+  <rect x="13" y="1" width="12" height="6" rx="2" fill="#fbefdc"/>
+  <path d="M14 7 h10 v6 c8 3 12 9 12 17 v16 c0 3-2 5-5 5 H9 c-3 0-5-2-5-5 V30 c0-8 4-14 10-17 Z" fill="#c9731d"/>
+  <path d="M8 30 h24 v14 H8 Z" fill="#fbefdc"/>
+  <path d="M24 9 c8 0 14 4 14 11 c0 5-3 8-7 9" fill="none" stroke="#c9731d" stroke-width="3"/>
+</svg>`
+
+function confetti() {
+  const box = document.createElement('div')
+  box.className = 'confetti'
+  const bits = ['🍺', '🍺', '🔥', '✨', '🍺']
+  for (let i = 0; i < 46; i++) {
+    const s = document.createElement('span')
+    s.textContent = bits[i % bits.length]
+    s.style.left = `${Math.random() * 100}%`
+    s.style.animationDuration = `${2.4 + Math.random() * 2.6}s`
+    s.style.animationDelay = `${Math.random() * 1.2}s`
+    s.style.fontSize = `${14 + Math.random() * 20}px`
+    box.appendChild(s)
+  }
+  document.body.appendChild(box)
+  window.setTimeout(() => box.remove(), 6500)
+}
+
+// ---------------------------------------------------------------- timers (cleared on every screen change)
+
+let timers: number[] = []
+const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms))
+const clearTimers = () => { timers.forEach(clearTimeout); timers = [] }
+
+// ---------------------------------------------------------------- state
+
+let state: State = load()
+
+type Draft = Omit<Profile, 'ratio'> & {
+  ratio: number
+  lastWeek: Record<string, { minutes: string; kcal: string }>
+  enjoyed: number
+}
+const newDraft = (): Draft => ({
+  goals: [], drink: '', level: '', activities: [], sex: '', age: '', weekly: '', intention: '',
+  ratio: 2, lastWeek: {}, enjoyed: 0,
+})
+let draft: Draft = newDraft()
+
+const FLOW = [
+  'goals', 'drink', 'level', 'activities', 'sex', 'age', 'weekly', 'intention', 'review',
+  'tailor', 'ratio', 'lastweek', 'finding', 'earned', 'enjoyed', 'tab', 'streak', 'share',
+] as const
+type Step = (typeof FLOW)[number]
+const AUTO: Step[] = ['tailor', 'finding']
+
+let screen: 'welcome' | 'home' | Step = state.profile ? 'home' : 'welcome'
+
+/** A throwaway State built from the sign-up answers, so the "last week" screens use the same math as the app. */
+function draftState(): State {
+  const now = new Date()
+  const lw = addDays(weekStart(now), -7 + 2) // last Wednesday
+  lw.setHours(12)
+  const workouts: Workout[] = []
+  for (const [activity, v] of Object.entries(draft.lastWeek)) {
+    const minutes = Number(v.minutes) || 0
+    const kcal = Number(v.kcal) || (minutes ? estimateKcal(activity, minutes, 'moderate') : 0)
+    if (kcal > 0) workouts.push({ id: uid(), at: lw.toISOString(), activity, minutes, kcal })
+  }
+  const drinks: DrinkLog[] = draft.enjoyed
+    ? [{ id: uid(), at: lw.toISOString(), drink: draft.drink, count: draft.enjoyed }]
+    : []
+  const { lastWeek: _l, enjoyed: _e, ...profile } = draft
+  return { version: 1, profile: profile as Profile, workouts, drinks, onboardedAt: now.toISOString() }
+}
+
+// ---------------------------------------------------------------- navigation
+
+function go(to: typeof screen) {
+  clearTimers()
+  document.querySelectorAll('.confetti').forEach((c) => c.remove())
+  screen = to
+  render()
+  window.scrollTo(0, 0)
+}
+function nextStep() {
+  const i = FLOW.indexOf(screen as Step)
+  if (i === FLOW.length - 1) return finish()
+  go(FLOW[i + 1])
+}
+function prevStep() {
+  let i = FLOW.indexOf(screen as Step) - 1
+  while (i >= 0 && AUTO.includes(FLOW[i])) i--
+  go(i >= 0 ? FLOW[i] : 'welcome')
+}
+let redoing = false
+function finish() {
+  const ds = draftState()
+  state = redoing
+    ? { ...state, profile: ds.profile, workouts: [...state.workouts, ...ds.workouts], drinks: [...state.drinks, ...ds.drinks] }
+    : ds
+  redoing = false
+  save(state)
+  draft = newDraft()
+  go('home')
+}
+
+// ---------------------------------------------------------------- screen pieces
+
+function top(opts: { back?: boolean } = {}) {
+  const i = FLOW.indexOf(screen as Step)
+  const pct = Math.round(((i + 1) / (FLOW.length + 1)) * 100)
+  return `<div class="top">
+    ${opts.back !== false && i > 0 ? `<button class="back" data-a="back" aria-label="Back">←</button>` : '<span></span>'}
+    <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+    <span></span>
+  </div>`
+}
+
+const opt = (o: { id: string; emoji: string; label: string; detail?: string }, on: boolean, action: string) =>
+  `<button class="opt${on ? ' on' : ''}" data-a="${action}" data-v="${esc(o.id)}" aria-pressed="${on}">
+    <span class="em">${o.emoji}</span><span>${esc(o.label)}${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span>
+  </button>`
+
+function singleChoice(title: string, sub: string, items: { id: string; emoji: string; label: string; detail?: string }[], key: keyof Draft) {
+  return `${top()}<section class="screen">
+    <h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}
+    <div class="opts">${items.map((o) => opt(o, draft[key] === o.id, `pick:${String(key)}`)).join('')}</div>
+  </section>`
+}
+
+function glassesRow(full: number, partial: number, emptied = 0, over = 0, tappable = false) {
+  const g: string[] = []
+  const cap = 24
+  for (let i = 0; i < full && g.length < cap; i++)
+    g.push(`<button class="glass" ${tappable ? 'data-a="sip"' : 'tabindex="-1" disabled'} aria-label="Full glass">${glassSVG(1)}</button>`)
+  for (let i = 0; i < emptied && g.length < cap; i++)
+    g.push(`<span class="glass">${glassSVG(0.04)}</span>`)
+  for (let i = 0; i < over && g.length < cap; i++)
+    g.push(`<span class="glass">${glassSVG(0.04, { over: true })}</span>`)
+  if (partial > 0 && g.length < cap) g.push(`<span class="glass">${glassSVG(partial)}</span>`)
+  if (!g.length) g.push(`<span class="glass">${glassSVG(0.04)}</span>`)
+  return `<div class="glasses">${g.join('')}</div>`
+}
+
+// ---------------------------------------------------------------- screens
+
+const SCREENS: Record<string, () => string> = {
+  welcome: () => `<section class="screen" style="justify-content:center">
+    <div style="width:120px;height:156px;margin:0 auto 8px">${growlerSVG}</div>
+    <h1>Grit to <span class="hl">Growler</span></h1>
+    <p class="sub">Sweat first. Sip later.<br>Turn your workouts into pours you've earned.</p>
+    <div class="spacer"></div>
+    <button class="cta" data-a="start">I'm 21+ · Let's go</button>
+    <p class="disclaimer">For adults of legal drinking age. Just for fun and awareness, not medical advice.<br>Your answers stay on this device.</p>
+  </section>`,
+
+  goals: () => `${top()}<section class="screen">
+    <h1>What brings you to <span class="hl">Grit to Growler</span>?</h1>
+    <p class="sub">Select all that apply</p>
+    <div class="opts">${GOALS.map((g) => opt({ ...g }, draft.goals.includes(g.id), 'toggle:goals')).join('')}</div>
+    <div class="spacer"></div>
+    <button class="cta" data-a="next" ${draft.goals.length ? '' : 'disabled'}>Let's do it</button>
+  </section>`,
+
+  drink: () => `${top()}<section class="screen">
+    <h1>Which <span class="hl">drink</span> to start with?</h1>
+    <p class="sub">Pick one. Switch to IPAs, ciders, cocktails and more any time in settings.</p>
+    <div class="grid2">${DRINKS.slice(0, 4).map((d) =>
+      `<button class="opt tile${draft.drink === d.id ? ' on' : ''}" data-a="pick:drink" data-v="${d.id}" aria-pressed="${draft.drink === d.id}">
+        <span class="em">${d.emoji}</span><span>${esc(d.name)}</span></button>`).join('')}</div>
+  </section>`,
+
+  level: () => singleChoice('How <span class="hl">active</span> are you?',
+    "This just sets your starting burn level. You can change it later.", LEVELS.map((l) => ({ ...l })), 'level'),
+
+  activities: () => `${top()}<section class="screen">
+    <h1>How do you <span class="hl">earn</span> it?</h1>
+    <p class="sub">Select all that apply</p>
+    <div class="opts">${ACTIVITIES.slice(0, 6).map((a) => opt({ id: a.id, emoji: a.emoji, label: a.name }, draft.activities.includes(a.id), 'toggle:activities')).join('')}</div>
+    <div class="spacer"></div>
+    <button class="cta" data-a="next" ${draft.activities.length ? '' : 'disabled'}>Continue</button>
+  </section>`,
+
+  sex: () => singleChoice('A bit <span class="hl">about you</span>', 'Helps us set a fair starting point.', SEXES, 'sex'),
+  age: () => singleChoice('How <span class="hl">old</span> are you?', '', AGES.map((a) => ({ id: a, emoji: '⏳', label: a })), 'age'),
+  weekly: () => singleChoice('Drinks in a <span class="hl">typical</span> week?', 'No judgment. Just a starting line.', WEEKLY_DRINKS, 'weekly'),
+  intention: () => singleChoice("What's the <span class=\"hl\">plan</span>?", '', INTENTIONS, 'intention'),
+
+  review: () => {
+    const rows = [
+      LEVELS.find((l) => l.id === draft.level),
+      SEXES.find((s) => s.id === draft.sex),
+      { emoji: '⏳', label: draft.age },
+      WEEKLY_DRINKS.find((w) => w.id === draft.weekly),
+      INTENTIONS.find((i) => i.id === draft.intention),
+    ]
+    return `${top()}<section class="screen">
+      <h1>Does this all look <span class="hl">right</span>?</h1>
+      <div class="opts" style="margin-top:18px">${rows.map((r) =>
+        `<div class="opt"><span class="em">${r?.emoji ?? ''}</span><span>${esc(r?.label ?? '')}</span><span class="ok">✓</span></div>`).join('')}</div>
+      <div class="spacer"></div>
+      <button class="cta" data-a="next">Looks right</button>
+    </section>`
+  },
+
+  tailor: () => {
+    later(() => document.querySelector('[data-s="1"]')?.classList.add('done'), 900)
+    later(() => document.querySelector('[data-s="2"]')?.classList.add('done'), 1900)
+    later(() => document.querySelector('[data-s="3"]')?.classList.add('done'), 2900)
+    later(() => { draft.ratio = recommendRatio(draft.level, draft.intention); nextStep() }, 3600)
+    return `${top({ back: false })}<section class="screen">
+      <h1><span class="hl">Tailoring</span> your burn level</h1>
+      <div class="meter"><i></i><b>${flameSVG()}</b></div>
+      <ul class="steps"><li data-s="1">Analyzing your answers</li><li data-s="2">Creating a burn level</li><li data-s="3">Finding your balance</li></ul>
+    </section>`
+  },
+
+  ratio: () => {
+    const d = drinkById(draft.drink)
+    return `${top()}<section class="screen">
+      <h1>Here's your burn <span class="hl">level</span></h1>
+      <div class="spacer"></div>
+      <p class="ratio">${draft.ratio}x</p>
+      <p class="sub">At Grit to Growler you work for your pours. Based on your profile, we recommend a ${draft.ratio}x calorie-to-burn ratio: burn about <b>${fmt(Math.round(d.kcal * draft.ratio))} calories</b> to earn one ${esc(d.name.toLowerCase())}.</p>
+      <div class="spacer"></div>
+      <p class="fine">You can change this in settings</p>
+      <button class="cta" data-a="next">Got it 👍</button>
+    </section>`
+  },
+
+  lastweek: () => {
+    const acts = draft.activities.length ? draft.activities : ['other']
+    return `${top()}<section class="screen">
+      <h1>Let's see what you've <span class="hl">earned</span></h1>
+      <p class="sub">What did you do last week? Enter calories from your watch or fitness app, or just the minutes and we'll estimate.</p>
+      ${acts.map((id) => {
+        const a = activityById(id)
+        const v = draft.lastWeek[id] ?? { minutes: '', kcal: '' }
+        return `<div class="entry"><h3><span>${a.emoji}</span>${esc(a.name)}</h3>
+          <div class="row">
+            <div class="field"><label for="m-${id}">Total minutes</label><input class="input" id="m-${id}" inputmode="numeric" pattern="[0-9]*" data-lw="${id}" data-k="minutes" value="${esc(v.minutes)}" placeholder="0"></div>
+            <div class="field"><label for="k-${id}">Calories (optional)</label><input class="input" id="k-${id}" inputmode="numeric" pattern="[0-9]*" data-lw="${id}" data-k="kcal" value="${esc(v.kcal)}" placeholder="${v.minutes ? estimateKcal(id, Number(v.minutes) || 0, 'moderate') : '—'}"></div>
+          </div></div>`
+      }).join('')}
+      <div class="spacer"></div>
+      <p class="fine">Your data stays on this device. Always.</p>
+      <button class="cta" data-a="next">Count it up</button>
+      <button class="ghost" data-a="skip-lw">Nothing last week · start fresh</button>
+    </section>`
+  },
+
+  finding: () => {
+    later(nextStep, 2600)
+    return `<section class="screen" style="padding-top:60px">
+      <h1>Finding Balance…</h1>
+      <div class="meter"><i></i><b>${flameSVG()}</b></div>
+    </section>`
+  },
+
+  earned: () => {
+    const s = draftState()
+    const t = tabFor(s, addDays(weekStart(new Date()), -7))
+    const d = drinkById(draft.drink)
+    return `${top()}<section class="screen">
+      <h1 style="font-size:34px">Last week,<br>you earned…</h1>
+      <p class="big">${t.earned}</p>
+      <p class="unit">${esc(t.earned === 1 ? d.name : d.plural)}</p>
+      <p class="sub" style="margin-top:6px">From ${fmt(t.kcal)} calories</p>
+      ${glassesRow(t.earned, t.progress)}
+      ${t.earned === 0 && t.kcal > 0 ? `<p class="fine">${fmt(Math.ceil(costOf(s.profile!) - t.kcal))} more calories would have filled your first one.</p>` : ''}
+      <div class="spacer"></div>
+      <button class="cta" data-a="next">Next</button>
+    </section>`
+  },
+
+  enjoyed: () => {
+    const t = tabFor(draftState(), addDays(weekStart(new Date()), -7))
+    const earnedAll = t.earned + 0 // glasses already earned before any sips
+    const fullLeft = Math.max(0, earnedAll - draft.enjoyed)
+    const emptied = Math.min(earnedAll, draft.enjoyed)
+    const over = Math.max(0, draft.enjoyed - earnedAll)
+    return `${top()}<section class="screen">
+      <h1 style="font-size:34px">How many did you enjoy?</h1>
+      <div class="counter">
+        <button data-a="enjoy-" aria-label="One fewer">–</button>
+        <p class="big" aria-live="polite">${draft.enjoyed}</p>
+        <button data-a="enjoy+" aria-label="One more">+</button>
+      </div>
+      <p class="unit">Drinks</p>
+      <p class="sub" style="margin-top:8px">${fullLeft ? 'Tap a glass to enjoy it' : 'Last week, all in'}</p>
+      ${glassesRow(fullLeft, fullLeft || emptied || over ? 0 : t.progress, emptied, over, true)}
+      <div class="spacer"></div>
+      <button class="cta" data-a="next">See my balance</button>
+    </section>`
+  },
+
+  tab: () => {
+    const t = tabFor(draftState(), addDays(weekStart(new Date()), -7))
+    return `${top()}<section class="screen">
+      <h1 style="margin-bottom:0">Your Tab</h1>
+      <p class="sub">Last Week</p>
+      <p class="big" style="font-size:130px">${t.balance > 0 ? '+' : ''}${t.balance}</p>
+      <p class="sub" style="font-size:20px;font-weight:600">${balanceLabel(t.balance)}</p>
+      <div class="duo">
+        <div><div class="em">🔥</div><span>Earned</span><b>${t.earned}</b></div>
+        <div><div class="em">😋</div><span>Enjoyed</span><b>${t.enjoyed}</b></div>
+      </div>
+      <div class="spacer"></div>
+      <button class="cta" data-a="next">Next</button>
+    </section>`
+  },
+
+  streak: () => {
+    const s = draftState()
+    const n = streak(s)
+    if (n > 0) later(confetti, 150)
+    return `${top()}<section class="screen">
+      <div class="flame">${flameSVG()}<b>${n}</b></div>
+      <h1 style="font-size:32px">${n > 0 ? 'Week <span class="hl">streak</span> started' : 'Fresh <span class="hl">start</span> this week'}</h1>
+      <p class="sub">${n > 0 ? 'Earn more than you enjoy each week to keep your streak alive!' : 'Earn more than you enjoy this week to start your streak!'}</p>
+      <div class="vs"><span>🔥</span><b>&gt;</b><span>😋</span></div>
+      <div class="spacer"></div>
+      <button class="cta" data-a="next">Keep it going</button>
+    </section>`
+  },
+
+  share: () => `${top()}<section class="screen">
+    <div style="font-size:44px;text-align:center;letter-spacing:4px">⭐⭐⭐⭐⭐</div>
+    <h1>Don't keep <span class="hl">Grit to Growler</span> to yourself</h1>
+    <p class="sub">Help someone else find their balance!</p>
+    <div class="spacer"></div>
+    <button class="opt tile" data-a="share" style="max-width:220px;margin:0 auto;background:none;color:var(--cream)">
+      <span class="em" style="font-size:90px">🍻</span><span style="font-size:24px">Cheers!</span>
+    </button>
+    <div class="spacer"></div>
+    <p class="fine">Thanks for your support 🙏</p>
+    <button class="cta" data-a="next">Next</button>
+  </section>`,
+
+  home: () => {
+    const p = state.profile!
+    const now = new Date()
+    const t = tabFor(state, weekStart(now))
+    const d = drinkById(p.drink)
+    const toNext = Math.ceil(costOf(p) * (1 - t.progress))
+    const n = streak(state, now)
+    const weekStartD = weekStart(now)
+    const items = [
+      ...state.workouts.filter((w) => new Date(w.at) >= weekStartD).map((w) => ({ kind: 'w' as const, at: w.at, w })),
+      ...state.drinks.filter((x) => new Date(x.at) >= weekStartD).map((x) => ({ kind: 'd' as const, at: x.at, x })),
+    ].sort((a, b) => b.at.localeCompare(a.at))
+    const past = Array.from({ length: 6 }, (_, i) => addDays(weekStartD, -7 * (6 - i)))
+      .filter((w) => w.getTime() >= addDays(weekStart(new Date(state.onboardedAt!)), -7).getTime())
+      .map((w) => ({ w, t: tabFor(state, w) }))
+    const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+    return `<section class="screen">
+      <div class="home-top">
+        <div class="brand">${growlerSVG}<span>Grit to <span class="hl">Growler</span></span></div>
+        <button class="icon-btn" data-a="settings" aria-label="Settings">⚙️</button>
+      </div>
+
+      <div class="card" style="text-align:center">
+        <h2>Your Tab · This Week</h2>
+        <p class="tab-num ${t.balance < 0 ? 'neg' : t.balance > 0 ? 'pos' : ''}">${t.balance > 0 ? '+' : ''}${t.balance}</p>
+        <p style="margin:0 0 10px;font-weight:600">${balanceLabel(t.balance)}</p>
+        ${n > 0 ? `<span class="pill">🔥 ${n} week streak</span>` : `<span class="pill" style="background:var(--cream)">🔥 Stay in balance to start a streak</span>`}
+        <div class="duo" style="margin-top:20px;gap:48px">
+          <div><div class="em">🔥</div><span>Earned</span><b>${t.earned}</b></div>
+          <div><div class="em">😋</div><span>Enjoyed</span><b>${t.enjoyed}</b></div>
+          <div><div class="em">⚡</div><span>Calories</span><b>${fmt(t.kcal)}</b></div>
+        </div>
+        <div class="next" style="text-align:left">
+          <span class="glass lg">${glassSVG(t.progress)}</span>
+          <div><b style="font-size:19px">${fmt(toNext)} calories</b><br><span class="muted" style="color:var(--cream-dim)">to your next ${esc(d.name.toLowerCase())} (${p.ratio}x burn level)</span></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="cta" data-a="log-workout">🏃 Log a workout</button>
+        <button class="cta alt" data-a="log-drink">${d.emoji} I enjoyed one</button>
+      </div>
+
+      <div class="card">
+        <h2>This week</h2>
+        ${items.length ? `<ul class="list">${items.map((it) => it.kind === 'w'
+          ? `<li><span class="em">${activityById(it.w.activity).emoji}</span><span class="what">${esc(activityById(it.w.activity).name)} · ${fmt(it.w.kcal)} cal<small>${day(it.w.at)}${it.w.minutes ? ` · ${it.w.minutes} min` : ''}</small></span><button class="x" data-a="del-w" data-v="${it.w.id}" aria-label="Delete workout">✕</button></li>`
+          : `<li><span class="em">${drinkById(it.x.drink).emoji}</span><span class="what">${it.x.count} × ${esc(drinkById(it.x.drink).name)}<small>${day(it.x.at)}</small></span><button class="x" data-a="del-d" data-v="${it.x.id}" aria-label="Delete drink">✕</button></li>`).join('')}</ul>`
+          : `<p class="muted">Nothing yet this week. Log a workout to start filling your glass.</p>`}
+      </div>
+
+      ${past.length ? `<div class="card"><h2>Past weeks</h2><p class="muted">Earned minus enjoyed</p>
+        <div class="weeks">${past.map(({ w, t: pt }) => `<div><b class="${pt.balance < 0 ? 'bad' : 'good'}">${pt.balance > 0 ? '+' : ''}${pt.balance}</b>${w.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>`).join('')}</div></div>` : ''}
+
+      <p class="disclaimer">Calorie numbers are estimates. Grit to Growler is for adults of legal drinking age and isn't medical advice. Please drink responsibly and never drink and drive.</p>
+    </section>`
+  },
+}
+
+// ---------------------------------------------------------------- sheets (home)
+
+let sheet: null | 'workout' | 'settings' = null
+const wf = { activity: 'run', minutes: '', kcal: '', intensity: 'moderate' as Intensity, when: '' }
+
+function todayISO() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function sheetHTML(): string {
+  if (sheet === 'workout') {
+    const est = wf.minutes ? estimateKcal(wf.activity, Number(wf.minutes) || 0, wf.intensity) : 0
+    return `<div class="sheet-wrap" data-a="close-sheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Log a workout">
+      <h2>Log a workout <button class="icon-btn" data-a="close-sheet" aria-label="Close">✕</button></h2>
+      <div class="chips">${ACTIVITIES.map((a) => `<button class="chip${wf.activity === a.id ? ' on' : ''}" data-a="wf-act" data-v="${a.id}">${a.emoji} ${esc(a.name)}</button>`).join('')}</div>
+      <p class="lbl">Effort</p>
+      <div class="seg">${(['easy', 'moderate', 'hard'] as Intensity[]).map((i) => `<button class="${wf.intensity === i ? 'on' : ''}" data-a="wf-int" data-v="${i}">${i[0].toUpperCase() + i.slice(1)}</button>`).join('')}</div>
+      <div class="row">
+        <div class="field"><label for="wf-min">Minutes</label><input class="input" id="wf-min" inputmode="numeric" pattern="[0-9]*" data-wf="minutes" value="${esc(wf.minutes)}" placeholder="30"></div>
+        <div class="field"><label for="wf-kcal">Calories</label><input class="input" id="wf-kcal" inputmode="numeric" pattern="[0-9]*" data-wf="kcal" value="${esc(wf.kcal)}" placeholder="${est || 'from watch'}"></div>
+      </div>
+      <div class="field"><label for="wf-when">Date</label><input class="input" type="date" id="wf-when" data-wf="when" value="${esc(wf.when || todayISO())}" max="${todayISO()}"></div>
+      <p class="fine" id="wf-note">${wf.kcal ? 'Using your calories.' : est ? `About ${fmt(est)} calories (estimate). Have a number from your watch? Enter it above.` : 'Enter minutes, or calories from your watch.'}</p>
+      <button class="cta" data-a="wf-save">Add workout</button>
+    </div></div>`
+  }
+  if (sheet === 'settings') {
+    const p = state.profile!
+    return `<div class="sheet-wrap" data-a="close-sheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Settings">
+      <h2>Settings <button class="icon-btn" data-a="close-sheet" aria-label="Close">✕</button></h2>
+      <p class="lbl">Burn level · burn ${fmt(Math.round(costOf(p)))} calories per ${esc(drinkById(p.drink).name.toLowerCase())}</p>
+      <div class="counter" style="margin:4px 0 18px">
+        <button data-a="ratio-" aria-label="Lower burn level">–</button>
+        <p class="ratio" style="font-size:64px">${p.ratio}x</p>
+        <button data-a="ratio+" aria-label="Raise burn level">+</button>
+      </div>
+      <p class="lbl">Your drink</p>
+      <div class="opts" style="margin:8px 0 22px">${DRINKS.map((d) =>
+        opt({ id: d.id, emoji: d.emoji, label: d.name, detail: `about ${d.kcal} cal` }, p.drink === d.id, 'set-drink')).join('')}</div>
+      <button class="cta alt" data-a="export" style="background:var(--cream);box-shadow:0 6px 0 #c9b89d">Download my data</button>
+      <button class="ghost" data-a="redo">Redo sign-up questions</button>
+      <button class="ghost danger" data-a="wipe">Delete all my data</button>
+      <p class="disclaimer">Everything is stored only in this browser. Nothing is uploaded.</p>
+    </div></div>`
+  }
+  return ''
+}
+
+function toast(msg: string, undo?: () => void) {
+  document.querySelector('.toast')?.remove()
+  const t = document.createElement('div')
+  t.className = 'toast'
+  t.setAttribute('role', 'status')
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>Undo</button>' : ''}`
+  if (undo) t.querySelector('button')!.onclick = () => { undo(); t.remove() }
+  document.body.appendChild(t)
+  window.setTimeout(() => t.remove(), 4000)
+}
+
+// ---------------------------------------------------------------- render + events
+
+let openSheet: null | 'workout' | 'settings' = null
+function render() {
+  const scroll = app.querySelector('.sheet')?.scrollTop ?? 0
+  app.innerHTML = (SCREENS[screen] ?? SCREENS.welcome)() + (screen === 'home' ? sheetHTML() : '')
+  const el = app.querySelector<HTMLElement>('.sheet')
+  if (el && sheet === openSheet) el.scrollTop = scroll
+  else el?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  openSheet = sheet
+}
+
+function commit() { save(state); render() }
+
+app.addEventListener('click', async (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')
+  if (!el) return
+  const a = el.dataset.a!
+  const v = el.dataset.v ?? ''
+  if (a === 'close-sheet' && el.classList.contains('sheet-wrap') && e.target !== el) return
+
+  if (a.startsWith('pick:')) {
+    ;(draft as any)[a.slice(5)] = v
+    render()
+    later(nextStep, 220)
+    return
+  }
+  if (a.startsWith('toggle:')) {
+    const list = (draft as any)[a.slice(7)] as string[]
+    const i = list.indexOf(v)
+    i >= 0 ? list.splice(i, 1) : list.push(v)
+    return render()
+  }
+
+  switch (a) {
+    case 'start': return go('goals')
+    case 'next': return nextStep()
+    case 'back': return prevStep()
+    case 'skip-lw': draft.lastWeek = {}; return nextStep()
+    case 'enjoy+': case 'sip': draft.enjoyed = Math.min(99, draft.enjoyed + 1); return render()
+    case 'enjoy-': draft.enjoyed = Math.max(0, draft.enjoyed - 1); return render()
+    case 'share': {
+      const data = { title: 'Grit to Growler', text: 'Sweat first, sip later. I\'m earning my drinks with Grit to Growler 🍻', url: location.href.split('?')[0] }
+      try {
+        if (navigator.share) await navigator.share(data)
+        else { await navigator.clipboard.writeText(`${data.text} ${data.url}`); toast('Link copied. Share it with a friend!') }
+      } catch { /* share cancelled */ }
+      return
+    }
+
+    // home
+    case 'settings': sheet = 'settings'; return render()
+    case 'log-workout':
+      Object.assign(wf, { activity: state.profile!.activities[0] ?? 'run', minutes: '', kcal: '', intensity: 'moderate', when: '' })
+      sheet = 'workout'
+      return render()
+    case 'close-sheet': sheet = null; return render()
+    case 'wf-act': wf.activity = v; return render()
+    case 'wf-int': wf.intensity = v as Intensity; return render()
+    case 'wf-save': {
+      const minutes = Number(wf.minutes) || 0
+      const kcal = Number(wf.kcal) || (minutes ? estimateKcal(wf.activity, minutes, wf.intensity) : 0)
+      if (kcal <= 0) return toast('Add minutes or calories first')
+      const [y, m, d] = (wf.when || todayISO()).split('-').map(Number)
+      const at = new Date(y, m - 1, d, new Date().getHours(), new Date().getMinutes())
+      const w: Workout = { id: uid(), at: at.toISOString(), activity: wf.activity, minutes, kcal }
+      state.workouts.push(w)
+      sheet = null
+      commit()
+      return toast(`+${fmt(kcal)} calories earned 🔥`, () => { state.workouts = state.workouts.filter((x) => x.id !== w.id); commit() })
+    }
+    case 'log-drink': {
+      const p = state.profile!
+      const x: DrinkLog = { id: uid(), at: new Date().toISOString(), drink: p.drink, count: 1 }
+      state.drinks.push(x)
+      commit()
+      return toast(`Cheers! 1 ${drinkById(p.drink).name.toLowerCase()} on the tab`, () => { state.drinks = state.drinks.filter((d) => d.id !== x.id); commit() })
+    }
+    case 'del-w': state.workouts = state.workouts.filter((w) => w.id !== v); return commit()
+    case 'del-d': state.drinks = state.drinks.filter((d) => d.id !== v); return commit()
+    case 'ratio-': state.profile!.ratio = Math.max(1, state.profile!.ratio - 0.5); return commit()
+    case 'ratio+': state.profile!.ratio = Math.min(5, state.profile!.ratio + 0.5); return commit()
+    case 'set-drink': state.profile!.drink = v; return commit()
+    case 'export': {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'grit-to-growler-data.json'
+      link.click()
+      URL.revokeObjectURL(link.href)
+      return
+    }
+    case 'redo': {
+      const p = state.profile!
+      // Logged workouts and drinks are kept; anything entered for "last week" is added on top.
+      draft = { ...newDraft(), ...p, goals: [...p.goals], activities: [...p.activities] }
+      redoing = true
+      sheet = null
+      return go('goals')
+    }
+    case 'wipe':
+      if (!confirm('Delete all your Grit to Growler data from this device? This can\'t be undone.')) return
+      wipe()
+      state = emptyState()
+      draft = newDraft()
+      sheet = null
+      return go('welcome')
+  }
+})
+
+app.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement
+  if (el.dataset.lw) {
+    const id = el.dataset.lw
+    draft.lastWeek[id] = { ...(draft.lastWeek[id] ?? { minutes: '', kcal: '' }), [el.dataset.k!]: el.value.replace(/\D/g, '').slice(0, 5) }
+    if (el.dataset.k === 'minutes') {
+      const k = document.getElementById(`k-${id}`) as HTMLInputElement | null
+      if (k) k.placeholder = el.value ? String(estimateKcal(id, Number(el.value) || 0, 'moderate')) : '—'
+    }
+  }
+  if (el.dataset.wf) {
+    const k = el.dataset.wf as 'minutes' | 'kcal' | 'when'
+    wf[k] = k === 'when' ? el.value : el.value.replace(/\D/g, '').slice(0, 5)
+    const est = wf.minutes ? estimateKcal(wf.activity, Number(wf.minutes) || 0, wf.intensity) : 0
+    const kc = document.getElementById('wf-kcal') as HTMLInputElement | null
+    if (kc) kc.placeholder = est ? String(est) : 'from watch'
+    const note = document.getElementById('wf-note')
+    if (note) note.textContent = wf.kcal ? 'Using your calories.' : est ? `About ${fmt(est)} calories (estimate). Have a number from your watch? Enter it above.` : 'Enter minutes, or calories from your watch.'
+  }
+})
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && sheet) { sheet = null; render() }
+})
+
+render()

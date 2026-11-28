@@ -1,0 +1,9 @@
+{
+  "name": "Grit to Growler",
+  "short_name": "Grit2Growler",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0a231e",
+  "theme_color": "#15483d",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
