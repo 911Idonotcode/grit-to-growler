@@ -94,7 +94,11 @@ export type State = {
   onboardedAt: string | null
 }
 
-const KEY = 'grit-to-growler:v1'
+// One saved copy per signed-in Bluesky account, so people sharing a browser don't mix data.
+let KEY = 'grit-to-growler:v1'
+export function setUser(did: string) {
+  KEY = `grit-to-growler:v1:${did}`
+}
 
 export function emptyState(): State {
   return { version: 1, profile: null, workouts: [], drinks: [], onboardedAt: null }
@@ -208,4 +212,30 @@ export function balanceLabel(balance: number): string {
   if (balance === 0) return 'Perfect balance'
   if (balance > 0) return balance === 1 ? '1 drink in the bank' : `${balance} drinks in the bank`
   return balance === -1 ? '1 drink over your tab' : `${-balance} drinks over your tab`
+}
+
+/** YYYY-MM-DD for a local date. */
+export const dayKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/**
+ * The weekly totals that are shared with teammates: calories, workouts, minutes and streak.
+ * Drinks are used to work out the streak but are never included.
+ */
+export function weekStats(s: State, now = new Date()) {
+  if (!s.profile || !s.onboardedAt) return []
+  const out: { weekStart: string; kcal: number; workouts: number; minutes: number; streak: number }[] = []
+  const first = addDays(weekStart(new Date(s.onboardedAt)), -7)
+  for (let w = first; w.getTime() <= weekStart(now).getTime(); w = addDays(w, 7)) {
+    const ws = s.workouts.filter((x) => inWeek(x.at, w))
+    const endOfWeek = addDays(w, 6)
+    out.push({
+      weekStart: dayKey(w),
+      kcal: ws.reduce((a, x) => a + x.kcal, 0),
+      workouts: ws.length,
+      minutes: ws.reduce((a, x) => a + (x.minutes || 0), 0),
+      streak: streak(s, endOfWeek.getTime() > now.getTime() ? now : endOfWeek),
+    })
+  }
+  return out
 }

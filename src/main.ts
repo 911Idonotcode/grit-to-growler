@@ -3,8 +3,13 @@ import {
   ACTIVITIES, AGES, DRINKS, GOALS, INTENTIONS, LEVELS, SEXES, WEEKLY_DRINKS,
   type DrinkLog, type Intensity, type Profile, type State, type Workout,
   activityById, addDays, balanceLabel, costOf, drinkById, emptyState, estimateKcal, load,
-  recommendRatio, save, streak, tabFor, uid, weekStart, wipe,
+  recommendRatio, save, setUser, streak, tabFor, uid, weekStart, wipe,
 } from './data'
+import { initSession, signIn, signOut, type Session } from './auth'
+import { demoBackend, emptyRoster, isAdminHandle, realBackend, type Backend } from './social'
+import { boardHTML, captureInvite, closeSheet, initSocial, maybeAcceptInvite, mountBoard, openAdmin, pendingInviteTeam, syncWeeks } from './board'
+import { attachHandleTypeahead } from './typeahead'
+import { HOST_HANDLE } from './config'
 
 const app = document.getElementById('app')!
 const esc = (s: unknown) =>
@@ -70,7 +75,11 @@ const clearTimers = () => { timers.forEach(clearTimeout); timers = [] }
 
 // ---------------------------------------------------------------- state
 
-let state: State = load()
+let state: State = emptyState()
+let be: Backend | null = null
+let session: Session | null = null
+const isDemo = new URLSearchParams(location.search).has('demo')
+let signinError = ''
 
 type Draft = Omit<Profile, 'ratio'> & {
   ratio: number
@@ -90,7 +99,7 @@ const FLOW = [
 type Step = (typeof FLOW)[number]
 const AUTO: Step[] = ['tailor', 'finding']
 
-let screen: 'welcome' | 'home' | Step = state.profile ? 'home' : 'welcome'
+let screen: 'loading' | 'welcome' | 'signin' | 'home' | 'board' | Step = 'loading'
 
 /** A throwaway State built from the sign-up answers, so the "last week" screens use the same math as the app. */
 function draftState(): State {
@@ -138,6 +147,7 @@ function finish() {
   redoing = false
   save(state)
   draft = newDraft()
+  syncWeeks()
   go('home')
 }
 
@@ -181,14 +191,47 @@ function glassesRow(full: number, partial: number, emptied = 0, over = 0, tappab
 
 // ---------------------------------------------------------------- screens
 
+function header() {
+  return `<div class="home-top">
+      <div class="brand">${growlerSVG}<span>Grit to <span class="hl">Growler</span></span></div>
+      <div style="display:flex;gap:8px">
+        ${be && isAdminHandle(be.handle) || (isDemo && new URLSearchParams(location.search).has('admin')) ? '<button class="admin-btn" data-a="admin">Admin</button>' : ''}
+        <button class="icon-btn" data-a="settings" aria-label="Settings">⚙️</button>
+      </div>
+    </div>
+    <div class="seg tabs" role="tablist" style="grid-template-columns:1fr 1fr">
+      <button role="tab" aria-selected="${screen === 'home'}" class="${screen === 'home' ? 'on' : ''}" data-a="tab-home">🍺 My Tab</button>
+      <button role="tab" aria-selected="${screen === 'board'}" class="${screen === 'board' ? 'on' : ''}" data-a="tab-board">🏆 Leaderboard</button>
+    </div>`
+}
+
 const SCREENS: Record<string, () => string> = {
+  loading: () => `<section class="screen" style="justify-content:center;align-items:center"><span class="spinner big"></span></section>`,
+
+  signin: () => `<section class="screen">
+    <div class="top"><button class="back" data-a="to-welcome" aria-label="Back">←</button><span></span><span></span></div>
+    <h1>Sign in with <span class="hl">Bluesky</span></h1>
+    <p class="sub">Your Bluesky account is how you join teams and show up on leaderboards. No new password.</p>
+    <div class="invite-banner" hidden></div>
+    <form class="signin" novalidate>
+      <div class="field"><label for="handle">Your Bluesky handle</label>
+        <input class="input" id="handle" name="handle" placeholder="name.bsky.social" autocapitalize="none" autocorrect="off" spellcheck="false" /></div>
+      ${signinError ? `<p class="error">${esc(signinError)}</p>` : ''}
+      <button class="cta" type="submit">Continue with Bluesky 🦋</button>
+    </form>
+    <div class="spacer"></div>
+    <p class="disclaimer"><b>What's shared:</b> your name, Bluesky handle, weekly calories burned, workouts and week streak, saved as public records in your own Bluesky account so teammates can see them. <b>Your drinks, burn level and sign-up answers never leave this device.</b> Settings → Delete all my data removes everything.<br><br>No Bluesky account? It's free at <a href="https://bsky.app" target="_blank" rel="noopener">bsky.app</a>.</p>
+  </section>`,
+
+  board: () => `<section class="screen">${header()}${boardHTML()}</section>`,
+
   welcome: () => `<section class="screen" style="justify-content:center">
     <div style="width:120px;height:156px;margin:0 auto 8px">${growlerSVG}</div>
     <h1>Grit to <span class="hl">Growler</span></h1>
     <p class="sub">Sweat first. Sip later.<br>Turn your workouts into pours you've earned.</p>
     <div class="spacer"></div>
     <button class="cta" data-a="start">I'm 21+ · Let's go</button>
-    <p class="disclaimer">For adults of legal drinking age. Just for fun and awareness, not medical advice.<br>Your answers stay on this device.</p>
+    <p class="disclaimer">For adults of legal drinking age. Just for fun and awareness, not medical advice.<br>Sign in with Bluesky to join teams. Your drinks stay on this device.</p>
   </section>`,
 
   goals: () => `${top()}<section class="screen">
@@ -391,10 +434,7 @@ const SCREENS: Record<string, () => string> = {
       .map((w) => ({ w, t: tabFor(state, w) }))
     const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
     return `<section class="screen">
-      <div class="home-top">
-        <div class="brand">${growlerSVG}<span>Grit to <span class="hl">Growler</span></span></div>
-        <button class="icon-btn" data-a="settings" aria-label="Settings">⚙️</button>
-      </div>
+      ${header()}
 
       <div class="card" style="text-align:center">
         <h2>Your Tab · This Week</h2>
@@ -428,7 +468,7 @@ const SCREENS: Record<string, () => string> = {
       ${past.length ? `<div class="card"><h2>Past weeks</h2><p class="muted">Earned minus enjoyed</p>
         <div class="weeks">${past.map(({ w, t: pt }) => `<div><b class="${pt.balance < 0 ? 'bad' : 'good'}">${pt.balance > 0 ? '+' : ''}${pt.balance}</b>${w.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>`).join('')}</div></div>` : ''}
 
-      <p class="disclaimer">Calorie numbers are estimates. Grit to Growler is for adults of legal drinking age and isn't medical advice. Please drink responsibly and never drink and drive.</p>
+      <p class="disclaimer">Made by <a href="https://bsky.app/profile/${esc(HOST_HANDLE)}" target="_blank" rel="noopener">@${esc(HOST_HANDLE)}</a>. Calorie numbers are estimates. Grit to Growler is for adults of legal drinking age and isn't medical advice. Please drink responsibly and never drink and drive.</p>
     </section>`
   },
 }
@@ -475,8 +515,9 @@ function sheetHTML(): string {
         opt({ id: d.id, emoji: d.emoji, label: d.name, detail: `about ${d.kcal} cal` }, p.drink === d.id, 'set-drink')).join('')}</div>
       <button class="cta alt" data-a="export" style="background:var(--cream);box-shadow:0 6px 0 #c9b89d">Download my data</button>
       <button class="ghost" data-a="redo">Redo sign-up questions</button>
+      <button class="ghost" data-a="signout">Sign out${be ? ` (@${esc(be.handle)})` : ''}</button>
       <button class="ghost danger" data-a="wipe">Delete all my data</button>
-      <p class="disclaimer">Everything is stored only in this browser. Nothing is uploaded.</p>
+      <p class="disclaimer">Your drinks, burn level and answers are stored only in this browser. Weekly calories, workouts and streak are shared with your teams through your Bluesky account.</p>
     </div></div>`
   }
   return ''
@@ -503,9 +544,37 @@ function render() {
   if (el && sheet === openSheet) el.scrollTop = scroll
   else el?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
   openSheet = sheet
+  if (screen === 'board') mountBoard()
+  if (screen === 'home' && !sheet) maybeAcceptInvite()
+  if (screen === 'signin') bindSignin()
 }
 
-function commit() { save(state); render() }
+function commit() { save(state); render(); syncWeeks() }
+
+function bindSignin() {
+  const form = app.querySelector<HTMLFormElement>('form.signin')!
+  const input = form.querySelector<HTMLInputElement>('input[name=handle]')!
+  attachHandleTypeahead(input)
+  pendingInviteTeam().then((t) => {
+    const el = app.querySelector<HTMLElement>('.invite-banner')
+    if (t && el) { el.innerHTML = `<b>${esc(t.emoji)} You're invited to join ${esc(t.name)}!</b> Sign in and we'll add you.`; el.hidden = false }
+  }).catch(() => {})
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const handle = input.value.trim().replace(/^@/, '')
+    if (!handle) { signinError = 'Type your Bluesky handle, like name.bsky.social.'; return render() }
+    const btn = form.querySelector<HTMLButtonElement>('button[type=submit]')!
+    btn.disabled = true
+    btn.textContent = 'Opening Bluesky…'
+    try {
+      await signIn(handle) // leaves the page
+    } catch (err) {
+      console.error(err)
+      signinError = `Couldn't find “${handle}”. Check the spelling. It usually looks like name.bsky.social.`
+      render()
+    }
+  })
+}
 
 app.addEventListener('click', async (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')
@@ -528,7 +597,16 @@ app.addEventListener('click', async (e) => {
   }
 
   switch (a) {
-    case 'start': return go('goals')
+    case 'start': return go(be ? 'goals' : 'signin')
+    case 'to-welcome': signinError = ''; return go('welcome')
+    case 'tab-home': return go('home')
+    case 'tab-board': return go('board')
+    case 'admin': return openAdmin()
+    case 'signout':
+      if (session) await signOut(session)
+      localStorage.removeItem('g2g-demo-profile')
+      location.href = location.pathname
+      return
     case 'next': return nextStep()
     case 'back': return prevStep()
     case 'skip-lw': draft.lastWeek = {}; return nextStep()
@@ -594,7 +672,14 @@ app.addEventListener('click', async (e) => {
       return go('goals')
     }
     case 'wipe':
-      if (!confirm('Delete all your Grit to Growler data from this device? This can\'t be undone.')) return
+      if (!confirm('Delete all your Grit to Growler data from this device and your shared records (profile, weekly totals, teams you created) from your Bluesky account? This can\'t be undone.')) return
+      try {
+        await be?.deleteAll()
+      } catch (err) {
+        console.error(err)
+        return toast('Couldn’t reach Bluesky to delete your shared records. Nothing was deleted. Try again.')
+      }
+      try { localStorage.removeItem(`g2g:synced:${be?.did}`) } catch { /* ignore */ }
       wipe()
       state = emptyState()
       draft = newDraft()
@@ -628,4 +713,48 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && sheet) { sheet = null; render() }
 })
 
-render()
+// ---------------------------------------------------------------- start-up
+
+async function boot() {
+  render()
+  captureInvite()
+  const params = new URLSearchParams(location.search)
+  try {
+    if (isDemo) {
+      be = demoBackend(params.has('admin'))
+    } else {
+      session = await initSession()
+      if (location.hash.includes('code=') || location.hash.includes('error=') || params.has('code') || params.has('iss'))
+        history.replaceState(null, '', location.pathname)
+      if (session) {
+        const prof = await session.agent.getProfile({ actor: session.did }).then((r) => r.data).catch(() => null)
+        be = realBackend(session.agent, session.did, prof?.handle ?? '', prof?.displayName?.trim() || prof?.handle?.split('.')[0] || '')
+      }
+    }
+  } catch (e) {
+    console.error(e)
+    signinError = 'Sign-in didn’t finish. Please try again.'
+    return go('signin')
+  }
+  if (!be) return go('welcome')
+
+  setUser(be.did)
+  state = load()
+  const roster = await Promise.race([be.loadRoster(), new Promise<ReturnType<typeof emptyRoster>>((r) => setTimeout(() => r(emptyRoster()), 4000))])
+  let pub = await be.getProfile().catch(() => null)
+  if (!pub) {
+    pub = { name: be.displayName || be.handle.split('.')[0], createdAt: new Date().toISOString() }
+    await be.saveProfile(pub).catch((e) => console.error('Profile save failed', e))
+  }
+  initSocial({
+    be, isDemo, roster, pub,
+    getState: () => state,
+    toast: (m) => toast(m),
+    rerender: () => render(),
+  })
+  if (state.profile) syncWeeks()
+  closeSheet()
+  go(state.profile ? 'home' : 'welcome')
+}
+
+boot()
