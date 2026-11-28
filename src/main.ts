@@ -9,6 +9,7 @@ import { initSession, signIn, signOut, type Session } from './auth'
 import { demoBackend, emptyRoster, isAdminHandle, realBackend, type Backend } from './social'
 import { boardHTML, nicknameInfo, saveNickname, captureInvite, closeSheet, initSocial, maybeAcceptInvite, mountBoard, openAdmin, pendingInviteTeam, syncWeeks } from './board'
 import { attachHandleTypeahead } from './typeahead'
+import { pastWeeksChart, weekProgressChart } from './charts'
 import { HOST_HANDLE } from './config'
 
 const app = document.getElementById('app')!
@@ -477,13 +478,17 @@ const SCREENS: Record<string, () => string> = {
 
       <div class="card">
         <h2>This week</h2>
+        <p class="muted">Calories adding up · 🍺 lines are drinks earned</p>
+        ${weekProgressChart(state, now)}
         ${items.length ? `<ul class="list">${items.map((it) => it.kind === 'w'
           ? `<li><span class="em">${activityById(it.w.activity).emoji}</span><span class="what">${esc(activityById(it.w.activity).name)} · ${fmt(it.w.kcal)} cal<small>${day(it.w.at)}${it.w.minutes ? ` · ${it.w.minutes} min` : ''}</small></span><button class="x" data-a="del-w" data-v="${it.w.id}" aria-label="Delete workout">✕</button></li>`
           : `<li><span class="em">${drinkById(it.x.drink).emoji}</span><span class="what">${it.x.count} × ${esc(drinkById(it.x.drink).name)}<small>${day(it.x.at)}</small></span><button class="x" data-a="del-d" data-v="${it.x.id}" aria-label="Delete drink">✕</button></li>`).join('')}</ul>`
-          : `<p class="muted">Nothing yet this week. Log a workout to start filling your glass.</p>`}
+          : `<p class="muted" style="margin-top:10px">Nothing logged yet this week. Log a workout to get the line climbing.</p>`}
       </div>
 
-      ${past.length ? `<div class="card"><h2>Past weeks</h2><p class="muted">Earned minus enjoyed</p>
+      ${past.length ? `<div class="card"><h2>Past weeks</h2><p class="muted">Drinks earned each week</p>
+        ${pastWeeksChart(state, now)}
+        <p class="lbl" style="margin-top:14px">Balance · earned minus enjoyed</p>
         <div class="weeks">${past.map(({ w, t: pt }) => `<div><b class="${pt.balance < 0 ? 'bad' : 'good'}">${pt.balance > 0 ? '+' : ''}${pt.balance}</b>${w.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>`).join('')}</div></div>` : ''}
 
       <p class="disclaimer">Made by <a href="https://bsky.app/profile/${esc(HOST_HANDLE)}" target="_blank" rel="noopener">@${esc(HOST_HANDLE)}</a>. Calorie numbers are estimates. Grit to Growler is for adults of legal drinking age and isn't medical advice. Please drink responsibly and never drink and drive.</p>
@@ -621,6 +626,13 @@ app.addEventListener('click', async (e) => {
   switch (a) {
     case 'start': return go(be ? 'goals' : 'signin')
     case 'to-welcome': signinError = ''; return go('welcome')
+    case 'chart-pt': {
+      const out = el.closest('figure')?.querySelector('.chart-readout')
+      if (out) out.textContent = el.dataset.tip ?? ''
+      el.closest('svg')?.querySelectorAll('.ch-hit.on').forEach((h) => h.classList.remove('on'))
+      el.classList.add('on')
+      return
+    }
     case 'tab-home': return go('home')
     case 'tab-board': return go('board')
     case 'admin': return openAdmin()

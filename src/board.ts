@@ -124,9 +124,6 @@ async function teammates(): Promise<Member[]> {
   return members
 }
 
-const avatar = (m: Member) =>
-  m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" />` : `<span class="av">${esc((m.name || '?')[0].toUpperCase())}</span>`
-
 export function boardHTML() {
   return `<div id="board"><div class="loading-row"><span class="spinner"></span> Loading teams…</div></div>`
 }
@@ -179,15 +176,16 @@ export async function mountBoard() {
     .map((m) => ({ m, s: memberStats(m, thisWeek, lastWeek) }))
     .map((r) => ({ ...r, kcal: period === 'week' ? r.s.weekKcal : r.s.totalKcal, workouts: period === 'week' ? r.s.weekWorkouts : r.s.totalWorkouts, earned: period === 'week' ? r.s.weekEarned : r.s.totalEarned }))
     .sort((a, b) => b.kcal - a.kcal || b.s.streak - a.s.streak || a.m.name.localeCompare(b.m.name))
-  const medal = (i: number) => ['🥇', '🥈', '🥉'][i] ?? String(i + 1)
   const card = el.querySelector('.board-card')!
   card.innerHTML = `
-    <div class="board-head"><span>${rows.length} ${rows.length === 1 ? 'member' : 'members'}</span><span>Earned</span><span>Calories</span></div>
+    <p class="board-count">${rows.length} ${rows.length === 1 ? 'member' : 'members'}</p>
+    <div class="board-head" aria-hidden="true"><span>#</span><span>Name</span><span>Workouts</span><span>Earned</span><span>Calories</span></div>
     <ol class="board">${rows.map((r, i) => `<li class="${r.m.isYou ? 'you' : ''}">
-      <span class="rank">${medal(i)}</span>${avatar(r.m)}
-      <span class="who"><b>${esc(boardName(r.m))}</b><small>${r.s.streak ? `🔥${r.s.streak} · ` : ''}${r.workouts} workout${r.workouts === 1 ? '' : 's'}</small></span>
-      <span class="earned" title="Drinks earned">🍺 ${r.earned}</span>
-      <span class="kcal">${fmt(r.kcal)}</span></li>`).join('')}</ol>
+      <span class="rank">${i + 1}</span>
+      <span class="who"><b>${esc(boardName(r.m))}</b>${r.s.streak ? `<small>🔥 ${r.s.streak} wk streak</small>` : ''}</span>
+      <span class="num" aria-label="${r.workouts} workouts">${r.workouts}</span>
+      <span class="num" aria-label="${r.earned} drinks earned">${r.earned}</span>
+      <span class="num kcal" aria-label="${r.kcal} calories">${fmt(r.kcal)}</span></li>`).join('')}</ol>
     ${rows.length <= 1 ? '<p class="muted center">Just you so far. Send the invite link to bring people in!</p>' : ''}
     ${ctx.pub.showOnBoard === false ? '<p class="muted center">You’re hidden from team leaderboards.</p>' : ''}
     ${membersError ? '<p class="muted center">Couldn’t reach everyone right now. Showing what we could.</p>' : ''}`
