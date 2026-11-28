@@ -129,10 +129,33 @@ h1, .h1 {
 .duo span { display: block; font-size: 19px; font-weight: 600; margin-top: 4px; }
 
 /* ---------- glasses ---------- */
-.glasses { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
-.glass { width: 58px; height: 84px; background: none; border: 0; padding: 0; }
-.glass.lg { width: 96px; height: 138px; }
-.glass svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.bottle { width: 34px; height: 85px; background: none; border: 0; padding: 0; flex: none; display: block; }
+.bottle.lg { width: 56px; height: 140px; }
+.bottle svg { width: 100%; height: 100%; display: block; overflow: visible; }
+button.bottle { transition: transform 0.15s; }
+button.bottle:hover { transform: translateY(-4px) rotate(-4deg); }
+.bottle.down { opacity: 0.7; }
+
+/* ♪ 99 bottles of beer on the wall ♪ */
+.lyric { text-align: center; font-style: italic; color: var(--amber-light); margin: 10px 0 0; font-weight: 600; }
+.wall {
+  margin: 18px -20px 0;
+  padding: 0 12px 10px;
+  background-color: #9a432e;
+  background-image:
+    linear-gradient(180deg, rgba(0,0,0,0.25), rgba(0,0,0,0) 30%, rgba(0,0,0,0.35)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32'%3E%3Crect width='64' height='32' fill='%239a432e'/%3E%3Crect x='2' y='2' width='28' height='12' fill='%23a9503a'/%3E%3Crect x='34' y='18' width='28' height='12' fill='%2388392a'/%3E%3Cpath d='M0 0H64M0 16H64M32 0V16M0 16V32' stroke='%235a261b' stroke-width='3'/%3E%3C/svg%3E");
+  box-shadow: inset 0 -6px 12px rgba(0,0,0,0.3);
+}
+.shelf {
+  display: flex; justify-content: center; align-items: flex-end; gap: 8px;
+  padding-top: 14px;
+  border-bottom: 10px solid #c9b79c;
+  box-shadow: 0 4px 0 #8c7a62, 0 8px 10px rgba(0,0,0,0.35);
+  margin-bottom: 14px;
+}
+.shelf:first-child { padding-top: 0; transform: translateY(0); }
+.wall .shelf:first-child { margin-top: -6px; }
 
 /* ---------- burn meter ---------- */
 .meter { position: relative; height: 30px; border-radius: 99px; background: #0b0b0b; margin: 40px 10px 46px; }
@@ -202,7 +225,7 @@ h1, .h1 {
 .tab-num.pos { color: var(--amber-light); }
 .pill { display: inline-flex; gap: 6px; align-items: center; background: var(--amber); color: var(--ink); font-weight: 800; border-radius: 99px; padding: 6px 14px; font-size: 15px; }
 .next { display: flex; gap: 16px; align-items: center; margin-top: 16px; }
-.next .glass { flex: none; }
+.next .bottle { flex: none; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 .actions .cta { margin-top: 0; font-size: 17px; padding: 16px 10px; }
 .actions .cta.alt { background: var(--cream); box-shadow: 0 6px 0 #c9b89d; }

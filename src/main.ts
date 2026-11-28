@@ -19,23 +19,37 @@ const fmt = (n: number) => n.toLocaleString()
 // ---------------------------------------------------------------- art
 
 let clipN = 0
-function glassSVG(fill: number, opts: { tint?: string; over?: boolean } = {}): string {
-  const id = `g${++clipN}`
+const BOTTLE = 'M15 12 h10 v16 c0 5 9 9 9 19 v44 q0 5 -5 5 h-18 q-5 0 -5 -5 v-44 c0 -10 9 -14 9 -19 z'
+/** A beer bottle: amber glass, filled to `fill` (0..1). `over` outlines it in red (drank more than earned). */
+function bottleSVG(fill: number, opts: { over?: boolean } = {}): string {
+  const id = `b${++clipN}`
   const f = Math.max(0, Math.min(1, fill))
-  const top = 84 - f * 74
-  const tint = opts.tint ?? '#f4b54a'
-  const outline = opts.over ? '#e0614a' : 'rgba(251,239,220,0.9)'
-  return `<svg viewBox="0 0 60 88" aria-hidden="true">
-    <defs><clipPath id="${id}"><path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z"/></clipPath>
-    <linearGradient id="${id}b" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="${tint}"/></linearGradient></defs>
-    <path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z" fill="rgba(251,239,220,0.18)"/>
+  const top = 96 - f * 80
+  const outline = opts.over ? '#e0614a' : 'rgba(251,239,220,0.85)'
+  const empty = f < 0.05
+  const full = f >= 0.98 // only a full bottle gets its label and cap; a partial one shows how far it's filled
+  return `<svg viewBox="0 0 40 100" aria-hidden="true">
+    <defs><clipPath id="${id}"><path d="${BOTTLE}"/></clipPath>
+    <linearGradient id="${id}g" x1="0" x2="1"><stop offset="0" stop-color="#6b3410"/><stop offset=".45" stop-color="#a65a1b"/><stop offset="1" stop-color="#5a2b0d"/></linearGradient></defs>
+    <path d="${BOTTLE}" fill="${empty ? 'rgba(251,239,220,0.12)' : 'rgba(120,60,20,0.45)'}"/>
     <g clip-path="url(#${id})">
-      <rect x="0" y="${top}" width="60" height="${88 - top}" fill="url(#${id}b)"/>
-      ${f >= 0.98 ? `<rect x="0" y="6" width="60" height="9" fill="#fff6e6"/><circle cx="16" cy="12" r="6" fill="#fff6e6"/><circle cx="30" cy="10" r="7" fill="#fff6e6"/><circle cx="44" cy="12" r="6" fill="#fff6e6"/>` : ''}
-      <rect x="12" y="12" width="4" height="66" rx="2" fill="rgba(255,255,255,0.28)"/>
+      <rect x="0" y="${top}" width="40" height="${100 - top}" fill="url(#${id}g)"/>
+      ${!full ? '' : `<rect x="6" y="58" width="28" height="22" rx="2" fill="#fbefdc"/><path d="M12 66 h16 M14 71 h12" stroke="#c9731d" stroke-width="2.5" stroke-linecap="round"/>`}
+      <rect x="10" y="44" width="3" height="46" rx="1.5" fill="rgba(255,255,255,0.3)"/>
     </g>
-    <path d="M5 8 L55 8 L49.5 81 Q49 85 45 85 L15 85 Q11 85 10.5 81 Z" fill="none" stroke="${outline}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="${BOTTLE}" fill="none" stroke="${outline}" stroke-width="2" stroke-linejoin="round"/>
+    ${!full ? '' : '<rect x="13.5" y="6" width="13" height="7" rx="2" fill="#f4a23c" stroke="#b8701c" stroke-width="1"/>'}
   </svg>`
+}
+
+const BEERISH = ['beer', 'ipa', 'light', 'stout', 'growler']
+/** "3 bottles of beer", "1 bottle of beer", "no more bottles of beer" (or the chosen drink's name). */
+function onTheWall(n: number, drinkId: string) {
+  const d = drinkById(drinkId)
+  const what = BEERISH.includes(d.id)
+    ? n === 1 ? 'bottle of beer' : 'bottles of beer'
+    : (n === 1 ? d.name : d.plural).toLowerCase()
+  return `${n === 0 ? 'No more' : n} ${what}`
 }
 
 const FLAME_PATH =
@@ -175,18 +189,21 @@ function singleChoice(title: string, sub: string, items: { id: string; emoji: st
   </section>`
 }
 
-function glassesRow(full: number, partial: number, emptied = 0, over = 0, tappable = false) {
+/** Bottles standing on a brick wall, 8 to a shelf. */
+function bottleWall(full: number, partial: number, emptied = 0, over = 0, tappable = false) {
   const g: string[] = []
   const cap = 24
   for (let i = 0; i < full && g.length < cap; i++)
-    g.push(`<button class="glass" ${tappable ? 'data-a="sip"' : 'tabindex="-1" disabled'} aria-label="Full glass">${glassSVG(1)}</button>`)
-  for (let i = 0; i < emptied && g.length < cap; i++)
-    g.push(`<span class="glass">${glassSVG(0.04)}</span>`)
-  for (let i = 0; i < over && g.length < cap; i++)
-    g.push(`<span class="glass">${glassSVG(0.04, { over: true })}</span>`)
-  if (partial > 0 && g.length < cap) g.push(`<span class="glass">${glassSVG(partial)}</span>`)
-  if (!g.length) g.push(`<span class="glass">${glassSVG(0.04)}</span>`)
-  return `<div class="glasses">${g.join('')}</div>`
+    g.push(tappable
+      ? `<button class="bottle" data-a="sip" aria-label="Take one down">${bottleSVG(1)}</button>`
+      : `<span class="bottle">${bottleSVG(1)}</span>`)
+  for (let i = 0; i < emptied && g.length < cap; i++) g.push(`<span class="bottle down">${bottleSVG(0)}</span>`)
+  for (let i = 0; i < over && g.length < cap; i++) g.push(`<span class="bottle down">${bottleSVG(0, { over: true })}</span>`)
+  if (partial > 0 && g.length < cap) g.push(`<span class="bottle">${bottleSVG(partial)}</span>`)
+  if (!g.length) g.push(`<span class="bottle down">${bottleSVG(0)}</span>`)
+  const shelves: string[] = []
+  for (let i = 0; i < g.length; i += 8) shelves.push(`<div class="shelf">${g.slice(i, i + 8).join('')}</div>`)
+  return `<div class="wall">${shelves.join('')}</div>`
 }
 
 // ---------------------------------------------------------------- screens
@@ -345,7 +362,8 @@ const SCREENS: Record<string, () => string> = {
       <p class="big">${t.earned}</p>
       <p class="unit">${esc(t.earned === 1 ? d.name : d.plural)}</p>
       <p class="sub" style="margin-top:6px">From ${fmt(t.kcal)} calories</p>
-      ${glassesRow(t.earned, t.progress)}
+      <p class="lyric">♪ ${esc(onTheWall(t.earned, draft.drink))} on the wall, ${esc(onTheWall(t.earned, draft.drink).toLowerCase())}… ♪</p>
+      ${bottleWall(t.earned, t.progress)}
       ${t.earned === 0 && t.kcal > 0 ? `<p class="fine">${fmt(Math.ceil(costOf(s.profile!) - t.kcal))} more calories would have filled your first one.</p>` : ''}
       <div class="spacer"></div>
       <button class="cta" data-a="next">Next</button>
@@ -354,7 +372,7 @@ const SCREENS: Record<string, () => string> = {
 
   enjoyed: () => {
     const t = tabFor(draftState(), addDays(weekStart(new Date()), -7))
-    const earnedAll = t.earned + 0 // glasses already earned before any sips
+    const earnedAll = t.earned // bottles earned before any were taken down
     const fullLeft = Math.max(0, earnedAll - draft.enjoyed)
     const emptied = Math.min(earnedAll, draft.enjoyed)
     const over = Math.max(0, draft.enjoyed - earnedAll)
@@ -366,8 +384,9 @@ const SCREENS: Record<string, () => string> = {
         <button data-a="enjoy+" aria-label="One more">+</button>
       </div>
       <p class="unit">Drinks</p>
-      <p class="sub" style="margin-top:8px">${fullLeft ? 'Tap a glass to enjoy it' : 'Last week, all in'}</p>
-      ${glassesRow(fullLeft, fullLeft || emptied || over ? 0 : t.progress, emptied, over, true)}
+      <p class="lyric">♪ ${draft.enjoyed ? 'Take one down, pass it around, ' : ''}${esc(onTheWall(fullLeft, draft.drink))} on the wall ♪</p>
+      <p class="sub" style="margin:4px 0 0">${fullLeft ? 'Tap a bottle to take one down' : earnedAll ? 'All taken down' : ''}</p>
+      ${bottleWall(fullLeft, fullLeft || emptied || over ? 0 : t.progress, emptied, over, true)}
       <div class="spacer"></div>
       <button class="cta" data-a="next">See my balance</button>
     </section>`
@@ -446,7 +465,7 @@ const SCREENS: Record<string, () => string> = {
           <div><div class="em">⚡</div><span>Calories</span><b>${fmt(t.kcal)}</b></div>
         </div>
         <div class="next" style="text-align:left">
-          <span class="glass lg">${glassSVG(t.progress)}</span>
+          <span class="bottle lg">${bottleSVG(t.progress)}</span>
           <div><b style="font-size:19px">${fmt(toNext)} calories</b><br><span class="muted" style="color:var(--cream-dim)">to your next ${esc(d.name.toLowerCase())} (${p.ratio}x burn level)</span></div>
         </div>
       </div>
