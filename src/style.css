@@ -358,3 +358,9 @@ select.input { appearance: auto; }
 .board .who small { font-size: 12px; }
 .board-head { column-gap: 12px; }
 .board-head span:first-child { white-space: nowrap; }
+
+/* More room between "Earned" and "Calories" */
+.board-head, .board li { grid-template-columns: 22px 32px minmax(0, 1fr) 50px 76px; }
+.board-head { grid-template-columns: minmax(0, 1fr) 50px 76px; }
+.board .kcal, .board-head span:last-child { padding-left: 18px; }
+.board .who small:last-child { white-space: normal; overflow: visible; }
