@@ -229,8 +229,7 @@ const SCREENS: Record<string, () => string> = {
     <div style="width:120px;height:156px;margin:0 auto 8px">${growlerSVG}</div>
     <h1>Grit to <span class="hl">Growler</span></h1>
     <p class="sub">Sweat first. Sip later.<br>Turn your workouts into pours you've earned.</p>
-    <div class="spacer"></div>
-    <button class="cta" data-a="start">I'm 21+ · Let's go</button>
+    <button class="cta" data-a="start" style="margin-top:28px">I'm 21+ · Let's go</button>
     <p class="disclaimer">For adults of legal drinking age. Just for fun and awareness, not medical advice.<br>Sign in with Bluesky to join teams. Your drinks stay on this device.</p>
   </section>`,
 
