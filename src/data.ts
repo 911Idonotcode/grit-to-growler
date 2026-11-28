@@ -224,7 +224,7 @@ export const dayKey = (d: Date) =>
  */
 export function weekStats(s: State, now = new Date()) {
   if (!s.profile || !s.onboardedAt) return []
-  const out: { weekStart: string; kcal: number; workouts: number; minutes: number; streak: number }[] = []
+  const out: { weekStart: string; kcal: number; workouts: number; minutes: number; earned: number; streak: number }[] = []
   const first = addDays(weekStart(new Date(s.onboardedAt)), -7)
   for (let w = first; w.getTime() <= weekStart(now).getTime(); w = addDays(w, 7)) {
     const ws = s.workouts.filter((x) => inWeek(x.at, w))
@@ -232,6 +232,7 @@ export function weekStats(s: State, now = new Date()) {
     out.push({
       weekStart: dayKey(w),
       kcal: ws.reduce((a, x) => a + x.kcal, 0),
+      earned: tabFor(s, w).earned, // drinks earned by working out (not drinks had)
       workouts: ws.length,
       minutes: ws.reduce((a, x) => a + (x.minutes || 0), 0),
       streak: streak(s, endOfWeek.getTime() > now.getTime() ? now : endOfWeek),

@@ -276,9 +276,11 @@ button.bottle:hover { transform: translateY(-4px) rotate(-4deg); }
 .invite-banner { background: rgba(244, 162, 60, 0.18); border: 2px solid var(--amber); border-radius: 16px; padding: 12px 14px; margin-bottom: 16px; line-height: 1.4; }
 .disclaimer a, .sub a { color: var(--amber-light); }
 
-.board-head, .board li { display: grid; grid-template-columns: 30px 40px minmax(0, 1fr) 46px 64px; gap: 10px; align-items: center; }
-.board-head { grid-template-columns: minmax(0, 1fr) 46px 64px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; color: var(--cream-dim); padding: 0 4px 8px; }
-.board-head span:not(:first-child), .board .streak, .board .kcal { text-align: right; }
+.board-head, .board li { display: grid; grid-template-columns: 28px 40px minmax(0, 1fr) 54px 62px; gap: 10px; align-items: center; }
+.board-head { grid-template-columns: minmax(0, 1fr) 54px 62px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; color: var(--cream-dim); padding: 0 4px 8px; }
+.board-head span:not(:first-child), .board .earned, .board .kcal { text-align: right; }
+.board-head span:not(:first-child) { line-height: 1.15; }
+.board .earned { font-weight: 800; white-space: nowrap; }
 .board { list-style: none; margin: 0; padding: 0; }
 .board li { padding: 10px 4px; border-top: 1px solid rgba(251, 239, 220, 0.12); }
 .board li.you { background: rgba(244, 162, 60, 0.14); border-radius: 14px; }
@@ -345,3 +347,12 @@ select.input { appearance: auto; }
   #app { justify-content: center; }
   .screen { flex: 0 1 auto; }
 }
+
+/* Leaderboard: give names more room on phones */
+.board-head, .board li { grid-template-columns: 22px 32px minmax(0, 1fr) 46px 56px; gap: 8px; }
+.board-head { grid-template-columns: minmax(0, 1fr) 46px 56px; }
+.board .av { width: 32px; height: 32px; font-size: 14px; }
+.board .rank { font-size: 15px; }
+.board .kcal { font-size: 16px; }
+.board .who b { font-size: 16px; }
+.board .who small { font-size: 12px; }

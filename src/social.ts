@@ -9,7 +9,7 @@ import { ADMIN_HANDLES, COLLECTION_PROFILE, COLLECTION_ROSTER, COLLECTION_TEAM, 
  *   week     – one per week: calories burned, workouts, minutes, streak
  *   team     – name + emoji, in the creator's account
  *   roster   – the organizer's team adds/removes
- * What's NOT shared: drinks, burn level, sign-up answers. Those stay on the device.
+ * What's NOT shared: drinks had, burn level, sign-up answers. Those stay on the device.
  */
 
 export interface PubProfile {
@@ -28,6 +28,8 @@ export interface WeekStat {
   kcal: number
   workouts: number
   minutes: number
+  /** Drinks earned by working out that week, at the person's own burn level. Not drinks had. */
+  earned?: number
   /** Week streak as of this week. */
   streak: number
   updatedAt: string
@@ -102,6 +104,8 @@ export function memberStats(m: Member, thisWeek: string, lastWeek: string) {
   return {
     weekKcal: wk?.kcal ?? 0,
     weekWorkouts: wk?.workouts ?? 0,
+    weekEarned: wk?.earned ?? 0,
+    totalEarned: m.weeks.reduce((a, w) => a + (w.earned ?? 0), 0),
     totalKcal: m.weeks.reduce((a, w) => a + w.kcal, 0),
     totalWorkouts: m.weeks.reduce((a, w) => a + w.workouts, 0),
     streak,
@@ -197,7 +201,7 @@ async function readMember(did: string, filter: Set<string> | 'all', roster: Rost
     const res = await xrpc('com.atproto.repo.listRecords', q)
     for (const r of res.records ?? []) {
       const v = r.value as WeekStat
-      if (/^\d{4}-\d{2}-\d{2}$/.test(v.weekStart)) weeks.push({ ...v, kcal: Math.max(0, Number(v.kcal) || 0), workouts: Number(v.workouts) || 0, streak: Number(v.streak) || 0 })
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v.weekStart)) weeks.push({ ...v, kcal: Math.max(0, Number(v.kcal) || 0), workouts: Number(v.workouts) || 0, earned: Math.max(0, Number(v.earned) || 0), streak: Number(v.streak) || 0 })
     }
     cursor = res.cursor ?? ''
   } while (cursor)
@@ -318,7 +322,7 @@ export function demoBackend(admin: boolean): Backend {
   ]
   const others: Member[] = people.map(([pdid, handle, name, ts, kc, st]) => ({
     did: pdid, handle, name, teams: ts, hidden: false, isYou: false,
-    weeks: kc.map((k, i) => ({ weekStart: monday(i), kcal: k, workouts: Math.round(k / 350), minutes: Math.round(k / 8), streak: Math.max(0, st - i), updatedAt: '' })),
+    weeks: kc.map((k, i) => ({ weekStart: monday(i), kcal: k, workouts: Math.round(k / 350), earned: Math.floor(k / 400), minutes: Math.round(k / 8), streak: Math.max(0, st - i), updatedAt: '' })),
   }))
   let profile: PubProfile | null = JSON.parse(localStorage.getItem('g2g-demo-profile') || 'null')
   let roster = emptyRoster()

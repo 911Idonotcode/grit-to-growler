@@ -167,16 +167,16 @@ export async function mountBoard() {
   const rows = [selfMember(), ...list]
     .filter((m) => (m.isYou ? !m.hidden : true) && m.teams.includes(sel))
     .map((m) => ({ m, s: memberStats(m, thisWeek, lastWeek) }))
-    .map((r) => ({ ...r, kcal: period === 'week' ? r.s.weekKcal : r.s.totalKcal, workouts: period === 'week' ? r.s.weekWorkouts : r.s.totalWorkouts }))
+    .map((r) => ({ ...r, kcal: period === 'week' ? r.s.weekKcal : r.s.totalKcal, workouts: period === 'week' ? r.s.weekWorkouts : r.s.totalWorkouts, earned: period === 'week' ? r.s.weekEarned : r.s.totalEarned }))
     .sort((a, b) => b.kcal - a.kcal || b.s.streak - a.s.streak || a.m.name.localeCompare(b.m.name))
   const medal = (i: number) => ['🥇', '🥈', '🥉'][i] ?? String(i + 1)
   const card = el.querySelector('.board-card')!
   card.innerHTML = `
-    <div class="board-head"><span>${rows.length} ${rows.length === 1 ? 'member' : 'members'}</span><span>Streak</span><span>Calories</span></div>
+    <div class="board-head"><span>${rows.length} ${rows.length === 1 ? 'member' : 'members'}</span><span>Drinks earned</span><span>Calories</span></div>
     <ol class="board">${rows.map((r, i) => `<li class="${r.m.isYou ? 'you' : ''}">
       <span class="rank">${medal(i)}</span>${avatar(r.m)}
-      <span class="who"><b>${esc(r.m.name)}${r.m.isYou ? ' (you)' : ''}</b><small>${r.m.handle ? '@' + esc(r.m.handle) + ' · ' : ''}${r.workouts} workout${r.workouts === 1 ? '' : 's'}</small></span>
-      <span class="streak">${r.s.streak ? `🔥${r.s.streak}` : '–'}</span>
+      <span class="who"><b>${esc(r.m.name)}${r.m.isYou ? ' (you)' : ''}</b><small>${r.m.handle ? '@' + esc(r.m.handle) : ''}</small><small>${r.s.streak ? `🔥${r.s.streak} · ` : ''}${r.workouts} workout${r.workouts === 1 ? '' : 's'}</small></span>
+      <span class="earned" title="Drinks earned">🍺 ${r.earned}</span>
       <span class="kcal">${fmt(r.kcal)}</span></li>`).join('')}</ol>
     ${rows.length <= 1 ? '<p class="muted center">Just you so far. Send the invite link to bring people in!</p>' : ''}
     ${ctx.pub.showOnBoard === false ? '<p class="muted center">You’re hidden from team leaderboards.</p>' : ''}
@@ -184,7 +184,7 @@ export async function mountBoard() {
 }
 
 const privacyNote = () =>
-  `<p class="disclaimer">Ranked by calories burned. Teammates see your name, Bluesky handle, calories, workouts and week streak. <b>Your drinks are never shared.</b> They stay on this device.</p>`
+  `<p class="disclaimer">Ranked by calories burned. 🔥 = week streak. <b>Drinks earned</b> are what each person's workouts unlocked at their own burn level. Teammates see your name, Bluesky handle, calories, workouts, drinks earned and week streak. <b>The drinks you actually have are never shared.</b> They stay on this device.</p>`
 
 function bind(el: HTMLElement) {
   el.onclick = async (e) => {
@@ -417,6 +417,9 @@ export async function openAdmin() {
         <div><b>${allTeams.length}</b><span>Teams</span></div>
         <div><b>${fmt(sum((s) => s.weekKcal))}</b><span>Calories this week</span></div>
         <div><b>${fmt(sum((s) => s.totalKcal))}</b><span>Calories all time</span></div>
+        <div><b>${fmt(sum((s) => s.weekWorkouts))}</b><span>Workouts this week</span></div>
+        <div><b>${fmt(sum((s) => s.weekEarned))}</b><span>Drinks earned this week</span></div>
+        <div><b>${fmt(sum((s) => s.totalEarned))}</b><span>Drinks earned all time</span></div>
       </div>
 
       ${canEdit ? `<h3 class="admin-h">Look up a person</h3>
@@ -430,26 +433,26 @@ export async function openAdmin() {
 
       <h3 class="admin-h">Teams</h3>
       <div class="admin-table-wrap"><table class="admin-table">
-        <thead><tr><th>Team</th><th>Members</th><th>Cal this week</th><th>Cal all time</th></tr></thead>
-        <tbody>${teamRows.map(({ t, list }) => `<tr><td>${esc(label(t))}</td><td>${list.length}</td><td>${fmt(sum((s) => s.weekKcal, list))}</td><td>${fmt(sum((s) => s.totalKcal, list))}</td></tr>`).join('')}
-        <tr class="muted"><td>Solo (no team)</td><td>${solo.length}</td><td>${fmt(sum((s) => s.weekKcal, solo))}</td><td>${fmt(sum((s) => s.totalKcal, solo))}</td></tr></tbody>
+        <thead><tr><th>Team</th><th>Members</th><th>Cal this week</th><th>Cal all time</th><th>Earned this week</th><th>Earned all time</th></tr></thead>
+        <tbody>${teamRows.map(({ t, list }) => `<tr><td>${esc(label(t))}</td><td>${list.length}</td><td>${fmt(sum((s) => s.weekKcal, list))}</td><td>${fmt(sum((s) => s.totalKcal, list))}</td><td>${fmt(sum((s) => s.weekEarned, list))}</td><td>${fmt(sum((s) => s.totalEarned, list))}</td></tr>`).join('')}
+        <tr class="muted"><td>Solo (no team)</td><td>${solo.length}</td><td>${fmt(sum((s) => s.weekKcal, solo))}</td><td>${fmt(sum((s) => s.totalKcal, solo))}</td><td>${fmt(sum((s) => s.weekEarned, solo))}</td><td>${fmt(sum((s) => s.totalEarned, solo))}</td></tr></tbody>
       </table></div>
 
       <h3 class="admin-h">Participants</h3>
       <input class="input admin-search" type="search" placeholder="Search name, handle or team" aria-label="Search participants" />
       <div class="admin-table-wrap"><table class="admin-table people">
-        <thead><tr><th>Name</th><th>Teams</th><th>This week</th><th>All time</th><th>Streak</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Teams</th><th>Cal this week</th><th>Cal all time</th><th>Earned this week</th><th>Earned all time</th><th>Streak</th><th></th></tr></thead>
         <tbody>${everyone.map((m) => {
           const s = st.get(m.did)!
           return `<tr data-q="${esc((m.name + ' ' + m.handle + ' ' + m.teams.map(label).join(' ')).toLowerCase())}">
             <td><b>${esc(m.name)}</b>${m.isYou ? ' (you)' : ''}${m.handle ? `<br/><a href="https://bsky.app/profile/${esc(m.handle)}" target="_blank" rel="noopener">@${esc(m.handle)}</a>` : ''}${m.hidden ? '<br/><span class="muted">hidden from boards</span>' : ''}</td>
             <td>${m.teams.length ? m.teams.map((t) => esc(label(t))).join('<br/>') : '<span class="muted">Solo</span>'}</td>
-            <td>${fmt(s.weekKcal)}</td><td>${fmt(s.totalKcal)}</td><td>${s.streak ? `🔥 ${s.streak}` : '–'}</td>
+            <td>${fmt(s.weekKcal)}</td><td>${fmt(s.totalKcal)}</td><td>${s.weekEarned}</td><td>${s.totalEarned}</td><td>${s.streak ? `🔥 ${s.streak}` : '–'}</td>
             <td>${canEdit ? `<button class="mini" data-edit="${esc(m.did)}">Edit teams</button>` : ''}</td></tr>`
         }).join('')}</tbody>
       </table></div>
       <button class="cta alt" data-csv>Download CSV</button>
-      <p class="muted small">Includes everyone with a ${esc(APP_NAME)} profile, even people who hide from leaderboards. Drinks are never shared, so they're not here. Updated when you open this.</p>`
+      <p class="muted small">Includes everyone with a ${esc(APP_NAME)} profile, even people who hide from leaderboards. Drinks earned are shown; drinks people actually had are never shared, so they're not here. Updated when you open this.</p>`
 
     body.querySelectorAll<HTMLElement>('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => editMemberTeams(everyone.find((m) => m.did === b.dataset.edit)!, allTeams)))
@@ -461,10 +464,10 @@ export async function openAdmin() {
     body.querySelector('[data-csv]')!.addEventListener('click', () => {
       const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
       const lines = [
-        ['Name', 'Handle', 'Teams', 'Calories this week', 'Calories all time', 'Workouts all time', 'Week streak', 'Hidden from boards'].map(cell).join(','),
+        ['Name', 'Handle', 'Teams', 'Calories this week', 'Calories all time', 'Workouts all time', 'Drinks earned this week', 'Drinks earned all time', 'Week streak', 'Hidden from boards'].map(cell).join(','),
         ...everyone.map((m) => {
           const s = st.get(m.did)!
-          return [m.name, m.handle ? '@' + m.handle : '', m.teams.map(label).join('; ') || 'Solo', s.weekKcal, s.totalKcal, s.totalWorkouts, s.streak, m.hidden ? 'yes' : 'no'].map(cell).join(',')
+          return [m.name, m.handle ? '@' + m.handle : '', m.teams.map(label).join('; ') || 'Solo', s.weekKcal, s.totalKcal, s.totalWorkouts, s.weekEarned, s.totalEarned, s.streak, m.hidden ? 'yes' : 'no'].map(cell).join(',')
         }),
       ]
       const a = document.createElement('a')
